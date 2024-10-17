@@ -1,0 +1,15 @@
+use std::str::FromStr;
+
+grammar;
+
+// pub Literal: 
+
+pub Term: i64 = {
+	<n:Int> => n,
+	"(" <t:Term> ")" => t,
+}
+
+Int: i64 = <s:r"[0-9]+"> => i64::from_str(s).unwrap();
+Float: f64 = <i:r"[0-9]+"?> <d:r"\.[0-9]+"> => f64::from_str(&(i.unwrap_or("0").to_string() + d)).unwrap();
+// numbers are disallowed because they're ambiguous with relative addressing
+Ident: String = <i:r"\p{XID_Start}\p{XID_Continue}*"> => i.to_string();

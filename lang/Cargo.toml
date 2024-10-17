@@ -3,7 +3,11 @@ name = "lang"
 version = "0.1.0"
 edition = "2021"
 
+[build-dependencies]
+lalrpop = "0.22"
+
 [dependencies]
+lalrpop-util = { version = "0.21.0", features = ["lexer", "unicode"] }
 
 [dev-dependencies]
 ctrlc = "3.4.5"
