@@ -61,8 +61,8 @@ enum Field {
 
 #[derive(Debug)]
 enum Cardinality {
-    /// When we recover from errors we may not have some of the fields
     Optional,
+    Single,
     Many,
 }
 
@@ -111,7 +111,7 @@ impl GrammarWalker {
                 Field::Node {
                     label: name,
                     ty: nested.name.clone(),
-                    cardinality: Optional,
+                    cardinality: Single,
                 }
             }
             Rule::Token(t) => {
@@ -182,23 +182,18 @@ impl GrammarWalker {
 }
 
 fn generate(ast: AstSrc) -> TokenStream {
-    let mut acc = quote! {
-        use crate::parser::{SyntaxKind, SyntaxNode};
-        use ::cstree::green::GreenNode;
-    };
+    let mut acc = quote! {};
     for node in ast.nodes {
         let name = format_ident!("{}", node.name);
         let kind = format_ident!("{}", to_upper_snake_case(&node.name));
         let item = match node.kind {
             AstItemKind::Struct(fields) => {
                 let fields = fields.iter().map(|f| match f {
-                    Field::Token(_name) => {
-                        // let ty = format_ident!("{}", to_pascal_case(name));
-                        // let name = format_ident!("{name}");
+                    Field::Token(name) => {
+                        let ty = format_ident!("{}", to_pascal_case(name));
+                        let name = format_ident!("{name}");
                         quote! {
-                            // fn #name(&self) -> Option<#ty> {
-                            //     self.syntax.children().find_map()
-                            // }
+                            pub #name: Token,
                         }
                     }
                     Field::Node {
@@ -210,71 +205,49 @@ fn generate(ast: AstSrc) -> TokenStream {
                         let ty = format_ident!("{ty}");
                         let (ret_ty, mapper) = match cardinality {
                             Many => (quote! { Vec<#ty> }, quote! { .collect() }),
+                            Single => (quote! { #ty }, quote! {.next().unwrap() }),
                             Optional => (quote! { Option<#ty> }, quote! { .next() }),
                         };
                         quote! {
-                           // #name: #ty,
-                           fn #name(&self) -> #ret_ty {
-                               self.syntax.children().filter_map(|n| #ty::cast(n.clone())) #mapper
-                          }
+                           pub #name: #ret_ty,
                         }
                     }
                 });
                 quote! {
-                   struct #name {
-                       // #(#fields)*
-                       syntax: SyntaxNode,
-                   }
-                   impl #name {
-                       fn can_cast(kind: SyntaxKind) -> bool {
-                           kind == SyntaxKind::#kind
-                       }
-                       fn cast(syntax: SyntaxNode) -> Option<Self> {
-                           if Self::can_cast(syntax.kind()) { Some(Self { syntax }) } else { None }
-                       }
+                    #[derive(Debug, PartialEq, Eq)]
+                   pub struct #name {
                        #(#fields)*
                    }
                 }
             }
             AstItemKind::Enum(variants) => {
-                let (variants, names): (Vec<_>, Vec<_>) = variants.iter().map(|v| match v {
-                    Variant::Node(name) => {
-                        let kind = format_ident!("{}", to_upper_snake_case(name));
-                        let name = format_ident!("{name}");
-                        let variant = quote! {
-                            #name(#name)
-                        };
-                        (variant, (name, kind))
-                    }
-                    Variant::Token(name) => {
-                        let kind = format_ident!("{}", to_upper_snake_case(name));
-                        let ty = format_ident!("{}", to_pascal_case(name));
-                        let name = format_ident!("{name}");
-                        let variant = quote! {
-                            #name(#ty)
-                        };
-                        (variant, (name, kind))
-                    }
-                }).unzip();
+                let (variants, names): (Vec<_>, Vec<_>) = variants
+                    .iter()
+                    .map(|v| match v {
+                        Variant::Node(name) => {
+                            let kind = format_ident!("{}", to_upper_snake_case(name));
+                            let name = format_ident!("{name}");
+                            let variant = quote! {
+                                #name(#name)
+                            };
+                            (variant, (name, kind))
+                        }
+                        Variant::Token(name) => {
+                            let kind = format_ident!("{}", to_upper_snake_case(name));
+                            let ty = format_ident!("{}", to_pascal_case(name));
+                            let name = format_ident!("{name}");
+                            let variant = quote! {
+                                #name(Token)
+                            };
+                            (variant, (name, kind))
+                        }
+                    })
+                    .unzip();
                 let (names, kinds): (Vec<_>, Vec<_>) = names.into_iter().unzip();
                 quote! {
-                    enum #name {
+                    #[derive(Debug, PartialEq, Eq)]
+                    pub enum #name {
                         #(#variants),*
-                    }
-                    impl #name {
-                        fn can_cast(kind: SyntaxKind) -> bool {
-                            matches!(kind, #(SyntaxKind::#kinds)|*)
-                        }
-                        fn cast(syntax: SyntaxNode) -> Option<Self> {
-                            let res = match syntax.kind() {
-                                #(
-                                    SyntaxKind::#kinds => Self::#names(#names { syntax }),
-                                )*
-                                _ => return None,
-                            };
-                            Some(res)
-                        }
-                        // #(#fields)*
                     }
                 }
             }
@@ -282,12 +255,10 @@ fn generate(ast: AstSrc) -> TokenStream {
         acc.extend(item);
     }
 
-    for token in ast.tokens {
-        let token = format_ident!("{}", to_pascal_case(&token));
-        acc.extend(quote! {
-            struct #token { syntax: SyntaxNode }
-        });
-    }
+    let tokens = ast
+        .tokens
+        .into_iter()
+        .map(|t| format_ident!("{}", to_pascal_case(&t)));
     acc
 }
 

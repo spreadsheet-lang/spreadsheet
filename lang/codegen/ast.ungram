@@ -1,4 +1,4 @@
-Root =
+SourceFile =
   Statement*
 
 Statement =
@@ -12,13 +12,19 @@ Assign = Place '=' Expr
 Expr =
   EnumExpr
 | Place
-| '#int'
+| Literal
+
+Literal =
+  '#int'
 | '#str'
 
 EnumExpr = 'enum' Place
 
 Place =
   '#cell'
+| AliasExpr
 | CellRange
+
+AliasExpr = '$' '#ident'
 
 CellRange = start:'#cell' ':' end:'#cell'
