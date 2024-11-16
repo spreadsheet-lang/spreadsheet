@@ -3,7 +3,7 @@ use std::{collections::HashSet, path::Path};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::parse2;
-use ungrammar::{Grammar, Node, Rule};
+use ungrammar::{Grammar, Node, Rule, Token};
 
 fn main() {
     let grammar: Grammar = include_str!("ast.ungram").parse().unwrap();
@@ -51,7 +51,10 @@ enum Variant {
 
 #[derive(Debug)]
 enum Field {
-    Token(String),
+    Token {
+        label: String,
+        cardinality: Cardinality,
+    },
     Node {
         label: String,
         ty: String,
@@ -86,6 +89,28 @@ impl GrammarWalker {
         });
     }
 
+    fn lower_token(
+        &mut self,
+        grammar: &Grammar,
+        t: Token,
+        label: Option<&str>,
+        cardinality: Cardinality,
+    ) -> Option<Field> {
+        let token = &grammar[t];
+        let Some(kind) = token.name.strip_prefix('#') else {
+            return None;
+        };
+        let name = match label {
+            Some(s) => s.into(),
+            None => to_lower_snake_case(kind),
+        };
+        self.ast.tokens.insert(kind.to_owned());
+        Some(Field::Token {
+            cardinality,
+            label: name,
+        })
+    }
+
     fn lower_rule(
         &mut self,
         grammar: &Grammar,
@@ -114,20 +139,12 @@ impl GrammarWalker {
                     cardinality: Single,
                 }
             }
-            Rule::Token(t) => {
-                let token = &grammar[t];
-                let Some(kind) = token.name.strip_prefix('#') else {
-                    return;
-                };
-                let name = match label {
-                    Some(s) => s.into(),
-                    None => to_lower_snake_case(kind),
-                };
-                self.ast.tokens.insert(kind.to_owned());
-                Field::Token(name)
-            }
-            Rule::Rep(ref inner) => {
-                if let Rule::Node(n) = **inner {
+            Rule::Token(t) => match self.lower_token(grammar, t, label, Cardinality::Single) {
+                Some(field) => field,
+                None => return,
+            },
+            Rule::Rep(ref inner) => match **inner {
+                Rule::Node(n) => {
                     let ty = &grammar[n].name;
                     let name = match label {
                         Some(s) => s.into(),
@@ -138,13 +155,18 @@ impl GrammarWalker {
                         ty: ty.into(),
                         cardinality: Many,
                     }
-                } else {
-                    panic!(
-                        "{}: unhandled Rule::Rep (repeated with '*'): {:?}\nInner: {:?}",
-                        name, rule, inner
-                    )
                 }
-            }
+                Rule::Token(t) => {
+                    let Some(field) = self.lower_token(grammar, t, label, Cardinality::Many) else {
+                        return;
+                    };
+                    field
+                }
+                _ => panic!(
+                    "{}: unhandled Rule::Rep (repeated with '*'): {:?}\nInner: {:?}",
+                    name, rule, inner
+                ),
+            },
             Rule::Alt(ref rules) => {
                 let mut variants = vec![];
                 for rule in rules {
@@ -181,19 +203,31 @@ impl GrammarWalker {
     }
 }
 
+// const EXCLUDED: &[&str] = &[
+//     "int",
+// ];
+
 fn generate(ast: AstSrc) -> TokenStream {
-    let mut acc = quote! {};
+    let mut acc = quote! {
+        use crate::grammar::Spanned;
+    };
     for node in ast.nodes {
         let name = format_ident!("{}", node.name);
+        let data = format_ident!("{}Data", node.name);
         let kind = format_ident!("{}", to_upper_snake_case(&node.name));
         let item = match node.kind {
             AstItemKind::Struct(fields) => {
                 let fields = fields.iter().map(|f| match f {
-                    Field::Token(name) => {
-                        let ty = format_ident!("{}", to_pascal_case(name));
-                        let name = format_ident!("{name}");
+                    Field::Token { label, cardinality } => {
+                        // let ty = format_ident!("{}", to_pascal_case(label));
+                        let name = format_ident!("{label}");
+                        let ty = match cardinality {
+                            Cardinality::Single => quote! { Spanned<()> },
+                            Cardinality::Optional => quote! { Option<Spanned<()>> },
+                            Cardinality::Many => quote! { Vec<Spanned<()>> },
+                        };
                         quote! {
-                            pub #name: Token,
+                            pub #name: #ty,
                         }
                     }
                     Field::Node {
@@ -213,10 +247,17 @@ fn generate(ast: AstSrc) -> TokenStream {
                         }
                     }
                 });
+                let debug = to_upper_snake_case(&node.name);
                 quote! {
-                    #[derive(Debug, PartialEq, Eq)]
-                   pub struct #name {
+                    #[derive(Clone, PartialEq, Eq)]
+                   pub struct #data {
                        #(#fields)*
+                   }
+                   pub type #name = Spanned<#data>;
+                   impl std::fmt::Debug for #data {
+                       fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                           f.write_str(#debug)
+                       }
                    }
                 }
             }
@@ -237,7 +278,7 @@ fn generate(ast: AstSrc) -> TokenStream {
                             let ty = format_ident!("{}", to_pascal_case(name));
                             let name = format_ident!("{name}");
                             let variant = quote! {
-                                #name(Token)
+                                #name(Spanned<()>)
                             };
                             (variant, (name, kind))
                         }
@@ -245,10 +286,11 @@ fn generate(ast: AstSrc) -> TokenStream {
                     .unzip();
                 let (names, kinds): (Vec<_>, Vec<_>) = names.into_iter().unzip();
                 quote! {
-                    #[derive(Debug, PartialEq, Eq)]
-                    pub enum #name {
+                    #[derive(Clone, Debug, PartialEq, Eq)]
+                    pub enum #data {
                         #(#variants),*
                     }
+                   pub type #name = Spanned<#data>;
                 }
             }
         };

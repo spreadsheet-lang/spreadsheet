@@ -11,6 +11,8 @@ chumsky = { git = "https://github.com/jyn514/chumsky", rev = "8baf2151f0e8e59048
 colored = "2.1.0"
 # rowan = "0.15.16"
 cstree = { git = "https://github.com/domenicquirl/cstree", rev = "00901a8e52c1bd27c59727e11e1960be069d8f4e", version = "0.12" }
+logos = "0.14.2"
+# logos = { version = "0.14.2", features = ["export_derive"] }
 
 [dev-dependencies]
 ctrlc = "3.4.5"

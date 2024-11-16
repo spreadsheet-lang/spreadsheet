@@ -1,5 +1,7 @@
 SourceFile =
-  Statement*
+  CommentedStatement*
+
+CommentedStatement = '#comment'* Statement
 
 Statement =
   AliasStmt

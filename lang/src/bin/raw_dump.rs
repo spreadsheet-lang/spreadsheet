@@ -30,9 +30,9 @@ fn main() -> Result<(), Error> {
             let () = span.context();
             let span = span.into_range();
             emit_error(
-                "unexpected character",
+                "unexpected token",
                 err.found()
-                    .map(|c| format!("`{c}` was not expected here"))
+                    .map(|c| format!("`{c:?}` was not expected here"))
                     .unwrap_or_else(|| "unexpected end of file".into()),
                 span,
                 &path,
