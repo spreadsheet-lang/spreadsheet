@@ -187,7 +187,7 @@ impl GrammarWalker {
 
 fn generate(ast: AstSrc) -> TokenStream {
     let mut acc = quote! {
-        use crate::parser::{SyntaxKind, SyntaxNode};
+        use crate::parser::{SyntaxKind, SyntaxNode, SyntaxToken};
         use ::cstree::green::GreenNode;
     };
     for node in &ast.nodes {
@@ -210,7 +210,7 @@ fn generate(ast: AstSrc) -> TokenStream {
                         };
                         quote! {
                            fn #name(&self) -> #ret_ty {
-                               self.syntax.children().filter_map(|n| #ty::cast(n.clone())) #mapper
+                               self.syntax.children_with_tokens().filter_map(|n| #ty::cast(n.clone())) #mapper
                           }
                         }
                     }
@@ -276,13 +276,23 @@ fn generate(ast: AstSrc) -> TokenStream {
                             matches!(kind, #(SyntaxKind::#kinds)|*)
                         }
                         fn cast(syntax: SyntaxNode) -> Option<Self> {
-                            let res = match syntax.kind() {
+                            let res = match dbg!(syntax.kind()) {
                                 #(
                                     SyntaxKind::#kinds => Self::#names(#names { syntax }),
                                 )*
                                 _ => return None #(.or_else(|| #enums::cast(syntax.clone()).map(Self::#enums)))*
                             };
                             Some(res)
+                        }
+                        fn syntax(&self) -> &SyntaxNode {
+                            match self {
+                                #(
+                                    Self::#names(#names { syntax }) => syntax,
+                                )*
+                                #(
+                                    Self::#enums(inner) => inner.syntax(),
+                                )*
+                            }
                         }
                     }
                 }
@@ -291,14 +301,28 @@ fn generate(ast: AstSrc) -> TokenStream {
         acc.extend(item);
     }
 
-    let tokens = ast
+    let (kinds, tokens): (Vec<_>, Vec<_>) = ast
         .tokens
         .iter()
-        .map(|t| format_ident!("{}", to_pascal_case(t)));
+        .map(|t| {
+            (
+                format_ident!("{}", to_upper_snake_case(t)),
+                format_ident!("{}", to_pascal_case(t)),
+            )
+        })
+        .unzip();
     acc.extend(quote! {
         #(
             #[derive(Debug)]
             struct #tokens { syntax: SyntaxNode }
+            impl #tokens {
+               fn can_cast(kind: SyntaxKind) -> bool {
+                   kind == SyntaxKind::#kinds
+               }
+               fn cast(syntax: SyntaxNode) -> Option<Self> {
+                   if Self::can_cast(syntax.kind()) { Some(Self { syntax }) } else { None }
+               }
+            }
         )*
     });
     acc

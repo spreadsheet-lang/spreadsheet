@@ -58,10 +58,10 @@ mod syntax {
 
         // expressions
         CELL_RANGE,
-        PLACE,
+        // PLACE,
         ALIAS_EXPR,
         ENUM_EXPR,
-        EXPR,
+        // EXPR,
 
         // statements
         ASSIGN,
@@ -246,7 +246,12 @@ where
 
 pub(crate) struct RowanNode_<'a, O, P: CSTParser<'a, O>> {
     parser: P,
-    kind: SyntaxKind,
+    /// Some nodes are "virtual": they exist to simplify the parser, and
+    /// occasionally to make the AST easier to work with, but they do not
+    /// actually have any associated tokens. In practice this means enums, which
+    /// cannot be reconstructed from their own SyntaxKind, only that of their
+    /// children.
+    kind: Option<SyntaxKind>,
     debug: bool,
     _marker: PhantomData<(CSTInput<'a>, fn() -> O)>,
 }
@@ -268,11 +273,13 @@ impl<'a, O, P: CSTParser<'a, O>> ExtParser<'a, CSTInput<'a>, (), CSTExtra<'a>>
         }
 
         inp.parse(&self.parser)?;
-        let builder = &mut inp.state().builder;
-        builder.start_node_at(checkpoint, self.kind.into());
-        builder.finish_node();
-        if self.debug {
-            println!("node finish {:?} {checkpoint:?}", self.kind);
+        if let Some(kind) = self.kind {
+            let builder = &mut inp.state().builder;
+            builder.start_node_at(checkpoint, kind.into());
+            builder.finish_node();
+            if self.debug {
+                println!("node finish {:?} {checkpoint:?}", self.kind);
+            }
         }
         Ok(())
     }
@@ -288,18 +295,20 @@ impl<'a, O, P: CSTParser<'a, O>> ExtParser<'a, CSTInput<'a>, (), CSTExtra<'a>>
         }
 
         inp.check(&self.parser)?;
-        let builder = inp.state();
-        builder.start_node_at(checkpoint, self.kind.into());
-        builder.finish_node();
-        if self.debug {
-            println!("(check) node finish {:?} {checkpoint:?}", self.kind);
+        if let Some(kind) = self.kind {
+            let builder = &mut inp.state().builder;
+            builder.start_node_at(checkpoint, kind.into());
+            builder.finish_node();
+            if self.debug {
+                println!("node finish {:?} {checkpoint:?}", self.kind);
+            }
         }
         Ok(())
     }
 }
 
 pub(crate) fn rowan_node<'a, O, P: CSTParser<'a, O>>(
-    kind: SyntaxKind,
+    kind: Option<SyntaxKind>,
     parser: P,
 ) -> RowanNode<'a, O, P> {
     Ext(RowanNode_ {

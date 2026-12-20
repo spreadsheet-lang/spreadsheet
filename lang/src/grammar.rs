@@ -13,9 +13,9 @@ macro_rules! leafs {
 }
 
 macro_rules! nodes {
-    ($($vis:vis fn $fn:ident: $name:ident = $parser:expr);* $(;)? ) => {
+    ($($vis:vis fn $fn:ident $( : $name:ident )? = $parser:expr);* $(;)? ) => {
         $( $vis fn $fn<'a>() -> impl CSTParser<'a, ()> {
-            node($name, $parser)
+            node(None $( .or(Some($name)) )?, $parser)
         } )*
     };
 }
@@ -83,14 +83,14 @@ nodes! {
     fn cell_range: CELL_RANGE = cell().then(colon()).then(cell());
     // $foo
     fn alias_expr: ALIAS_EXPR = dollar().then(ident());
-    fn place: PLACE = choice((cell_range(), alias_expr(), cell()));
+    fn place = choice((cell_range(), alias_expr(), cell()));
     fn enum_expr: ENUM_EXPR = enum_tok().then(place());
-    fn expr: EXPR = choice((enum_expr(), int(), str(), place()));
+    fn expr = choice((enum_expr(), int(), str(), place()));
     // A1 = 3
     fn assign: ASSIGN = place().then(eq()).then(expr());
     // alias foo = A1
     fn alias_stmt: ALIAS_STMT = alias_tok().then(ident()).then(eq()).then(place());
-    fn statement: STATEMENT = choice((alias_stmt(), assign())).then(nl());
+    fn statement = choice((alias_stmt(), assign())).then(nl());
     // NOTE: does not allow blank newlines between comments
     fn commented_statement: COMMENTED_STATEMENT = comment().repeated().then(statement());
 
